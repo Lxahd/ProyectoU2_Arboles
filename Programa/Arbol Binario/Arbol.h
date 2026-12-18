@@ -45,6 +45,11 @@ int altura(Nodo* raiz) {
     return (izq > der ? izq : der) + 1;
 }
 
+int contarNodos(Nodo* raiz) {
+    if (raiz == nullptr) return 0;
+    return 1 + contarNodos(raiz->izquierdo) + contarNodos(raiz->derecho);
+}
+
 int factorEquilibrio(Nodo* raiz) {
     if (raiz == nullptr) return 0;
     return altura(raiz->izquierdo) - altura(raiz->derecho);
@@ -154,6 +159,14 @@ Nodo* crearNodo(int clave) {
     nuevo->dibujarPop = false;
 
     return nuevo;
+}
+
+Nodo* clonarArbol(Nodo* raiz) {
+    if (raiz == nullptr) return nullptr;
+    Nodo* copia = crearNodo(raiz->valor);
+    copia->izquierdo = clonarArbol(raiz->izquierdo);
+    copia->derecho = clonarArbol(raiz->derecho);
+    return copia;
 }
 
 Nodo* insertarSinBalancear(Nodo* raiz, int clave) {
@@ -386,12 +399,10 @@ Color obtenerColorFactorEquilibrio(int fe) {
     return BLUE;                                    // 0: azul
 }
 
-// lado: 0 = raiz (arriba centro), -1 = hijo izquierdo (esquina superior izquierda), 1 = hijo derecho (esquina superior derecha)
+// lado: 0 = raiz (arriba centro), -1 = hijo izquierdo, 1 = hijo derecho
 void dibujarFactorEquilibrioEnPosicion(float cx, float cy, float escala, int fe, int lado) {
     float tamBase = 50.0f;
     float tam = tamBase * escala;
-    float left = cx - tam * 0.5f;
-    float right = cx + tam * 0.5f;
     float top = cy - tam * 0.5f;
 
     int tamFuenteFe = (int)(15.0f * escala);
@@ -400,6 +411,7 @@ void dibujarFactorEquilibrioEnPosicion(float cx, float cy, float escala, int fe,
     const char* txtFe = (fe > 0) ? TextFormat("+%d", fe) : TextFormat("%d", fe);
     int anchoFe = MeasureText(txtFe, tamFuenteFe);
     float margen = 2.0f * escala;
+    float acercamientoCentro = tam * 0.22f;
 
     int posX = 0;
     int posY = (int)(top - (float)tamFuenteFe - margen);
@@ -408,11 +420,11 @@ void dibujarFactorEquilibrioEnPosicion(float cx, float cy, float escala, int fe,
         // Si es raiz: parte superior central del cuadro
         posX = (int)(cx - (float)anchoFe * 0.5f);
     } else if (lado == -1) {
-        // Nodo izquierdo: esquina superior izquierda (fuera del cuadro)
-        posX = (int)(left - (float)anchoFe - margen);
+        // Hijo izquierdo: acercado al centro superior externo sin llegar al centro
+        posX = (int)(cx - acercamientoCentro - (float)anchoFe - margen);
     } else {
-        // Nodo derecho: esquina superior derecha (fuera del cuadro)
-        posX = (int)(right + margen);
+        // Hijo derecho: acercado al centro superior externo sin llegar al centro
+        posX = (int)(cx + acercamientoCentro + margen);
     }
 
     DrawText(txtFe, posX, posY, tamFuenteFe, obtenerColorFactorEquilibrio(fe));

@@ -37,7 +37,7 @@
 
 1793700556 c:\msys64\ucrt64\include\winapifamily.h
 
-1784585077 c:\msys64\ucrt64\include\raygui.h
+1797203887 c:\msys64\ucrt64\include\raygui.h
 	"raylib.h"
 	<stdio.h>
 	<string.h>
@@ -114,13 +114,15 @@
 	<string>
 	<cmath>
 
-1797466603 c:\users\hecto\onedrive\desktop\proyectou2_arboles\programa\arbol binario\interfaz.h
+1797554701 c:\users\hecto\onedrive\desktop\proyectou2_arboles\programa\arbol binario\interfaz.h
 	<raylib.h>
 	<raygui.h>
 	<cstdlib>
+	<cctype>
 	"Arbol.h"
 
-1797462415 c:\users\hecto\onedrive\desktop\proyectou2_arboles\programa\arbol binario\arbol.h
+1797553536 c:\users\hecto\onedrive\desktop\proyectou2_arboles\programa\arbol binario\arbol.h
 	<raylib.h>
 	<string>
+	<cmath>
 

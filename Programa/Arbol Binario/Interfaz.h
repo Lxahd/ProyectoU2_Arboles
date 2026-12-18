@@ -4,10 +4,13 @@
 #include <raylib.h>
 #include <raygui.h>
 #include <cstdlib>
+#include <cctype>
 #include "Arbol.h"
 
 #define ANCHO_VENTANA 1300
 #define ALTO_VENTANA 600
+#define MAX_NODOS_ARBOL 31
+#define MAX_NIVEL_ARBOL 4
 
 enum ModoPanelInfo {
     INFO_GENERAL = 0,
@@ -20,13 +23,24 @@ enum ModoPanelInfo {
     INFO_NO_ENCONTRADO_ELIMINAR,
     INFO_ENCONTRADO_BUSCAR,
     INFO_NO_ENCONTRADO_BUSCAR,
-    INFO_RECORRIDO
+    INFO_RECORRIDO,
+    INFO_ESTADO_ARBOL
 };
 
 struct PasoComparacion {
     Nodo* nodo;
     int direccion; // -1 = izquierda, 1 = derecha, 0 = igual/objetivo
 };
+
+bool esSoloNumeros(const char* texto) {
+    if (texto == nullptr || texto[0] == '\0') return false;
+    for (int i = 0; texto[i] != '\0'; i++) {
+        if (!isdigit((unsigned char)texto[i])) {
+            return false;
+        }
+    }
+    return true;
+}
 
 bool DibujarRadioButton(Rectangle bounds, const char *text, bool active) {
     if (CheckCollisionPointRec(GetMousePosition(), bounds) && IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
@@ -354,6 +368,25 @@ void dibujarTextoAjustadoPanel(Rectangle panelInfo, const char* texto, Color col
     }
 }
 
+void dibujarEstadoArbolPanel(Rectangle panelInfo, int totalNodos, int nivelMaximo) {
+    if (totalNodos <= 0 || nivelMaximo < 0) {
+        dibujarTextoAjustadoPanel(panelInfo, "No hay nodos para mostrar", DARKGRAY);
+        return;
+    }
+
+    float xBase = panelInfo.x + 12.0f;
+    int tamTitulo = 18;
+    int tamLinea = 17;
+    float espacio = 8.0f;
+    float altoBloque = (float)tamTitulo + espacio + (float)tamLinea + espacio + (float)tamLinea;
+    float yBase = panelInfo.y + (panelInfo.height - altoBloque) * 0.5f;
+    if (yBase < panelInfo.y + 10.0f) yBase = panelInfo.y + 10.0f;
+
+    DrawText("Estado del arbol:", (int)xBase, (int)yBase, tamTitulo, DARKBLUE);
+    DrawText(TextFormat("Nodos totales: %d", totalNodos), (int)xBase, (int)(yBase + tamTitulo + espacio), tamLinea, BLACK);
+    DrawText(TextFormat("Niveles: 0 a %d", nivelMaximo), (int)xBase, (int)(yBase + tamTitulo + espacio + tamLinea + espacio), tamLinea, BLACK);
+}
+
 void dibujarContenidoPanelInformacion(
     Rectangle panelInfo,
     ModoPanelInfo modo,
@@ -365,7 +398,9 @@ void dibujarContenidoPanelInformacion(
     float tiempoAparicionDerecho,
     float tiempoAparicionComparacion,
     float tiempoAparicionDireccion,
-    float tiempoAparicionResultadoBusqueda
+    float tiempoAparicionResultadoBusqueda,
+    int totalNodosArbol,
+    int nivelMaximoArbol
 ) {
     float xBase = panelInfo.x + 12.0f;
     float anchoUtil = panelInfo.width - 24.0f;
@@ -448,6 +483,11 @@ void dibujarContenidoPanelInformacion(
 
     if (modo == INFO_RECORRIDO) {
         dibujarTextoAjustadoPanel(panelInfo, mensajeGeneral, BLACK);
+        return;
+    }
+
+    if (modo == INFO_ESTADO_ARBOL) {
+        dibujarEstadoArbolPanel(panelInfo, totalNodosArbol, nivelMaximoArbol);
         return;
     }
 
@@ -634,10 +674,19 @@ void mostrarInterfaz() {
     int tipoRecorrido = 0;
 
     Nodo* raiz = nullptr;
-    char mensajeInfo[128] = "Listo.";
+    char mensajeInfo[128] = "No hay nodos para mostrar";
     ModoPanelInfo modoInfo = INFO_GENERAL;
     int valorObjetivoInfo = 0;
     bool mostrarFactoresEquilibrio = false;
+
+    // Temporizador para mostrar el estado del arbol 2.5s despues de una accion
+    bool esperarEstadoArbol = false;
+    float timerEstadoArbol = 0.0f;
+    const float duracionEstadoArbol = 2.5f;
+
+    // Ventana emergente de limitaciones (0 en adelante / 31 nodos / 4 niveles)
+    bool mostrarPopupLimite = false;
+    char mensajePopupLimite[160] = "";
 
     // Tiempos escalonados compartidos para comparacion en panel y movimiento del cuadro guia
     float tiempoAparicionDerecho = 0.0f;
@@ -817,6 +866,8 @@ void mostrarInterfaz() {
                             valorObjetivoInfo = valorAInsertar;
                             modoInfo = INFO_VALOR_EXISTE;
                             TextCopy(mensajeInfo, TextFormat("El valor %d ya existe", valorAInsertar));
+                            esperarEstadoArbol = true;
+                            timerEstadoArbol = duracionEstadoArbol;
                         }
                     }
                 }
@@ -858,12 +909,15 @@ void mostrarInterfaz() {
                     if (tieneDesequilibrio(raiz)) {
                         esperandoBalanceoInsercion = true;
                         timerBalanceoInsercion = duracionEsperaBalanceoInsercion;
+                        esperarEstadoArbol = false;
                         modoInfo = INFO_GENERAL;
                         TextCopy(mensajeInfo, "Factor de equilibrio +/-2: balanceando...");
                     } else {
                         esperandoBalanceoInsercion = false;
                         modoInfo = INFO_INSERTADO;
                         TextCopy(mensajeInfo, "Insercion completada");
+                        esperarEstadoArbol = true;
+                        timerEstadoArbol = duracionEstadoArbol;
                     }
                 }
             }
@@ -878,6 +932,8 @@ void mostrarInterfaz() {
                 modoInfo = INFO_INSERTADO;
                 valorObjetivoInfo = valorAInsertar;
                 TextCopy(mensajeInfo, "Balanceo completado");
+                esperarEstadoArbol = true;
+                timerEstadoArbol = duracionEstadoArbol;
             }
         }
 
@@ -903,6 +959,8 @@ void mostrarInterfaz() {
                             modoInfo = INFO_NO_ENCONTRADO_ELIMINAR;
                             TextCopy(mensajeInfo, TextFormat("El Nodo %d no se encuentra en el arbol", valorAEliminar));
                             nodoObjetivoAnim = nullptr;
+                            esperarEstadoArbol = true;
+                            timerEstadoArbol = duracionEstadoArbol;
                         } else if (nodoObjetivoAnim->izquierdo != nullptr &&
                                    nodoObjetivoAnim->derecho != nullptr) {
                             mostrarPopupEliminar = true;
@@ -957,12 +1015,15 @@ void mostrarInterfaz() {
                     if (tieneDesequilibrio(raiz)) {
                         esperandoBalanceoEliminacion = true;
                         timerBalanceoEliminacion = duracionEsperaBalanceoEliminacion;
+                        esperarEstadoArbol = false;
                         modoInfo = INFO_GENERAL;
                         TextCopy(mensajeInfo, "Factor de equilibrio +/-2: balanceando...");
                     } else {
                         esperandoBalanceoEliminacion = false;
                         modoInfo = INFO_ELIMINADO;
                         TextCopy(mensajeInfo, "Eliminacion completada");
+                        esperarEstadoArbol = true;
+                        timerEstadoArbol = duracionEstadoArbol;
                     }
                 }
             } else if (faseAnimEliminar == 2 && timerAnimEliminar <= 0.0f) {
@@ -976,12 +1037,15 @@ void mostrarInterfaz() {
                 if (tieneDesequilibrio(raiz)) {
                     esperandoBalanceoEliminacion = true;
                     timerBalanceoEliminacion = duracionEsperaBalanceoEliminacion;
+                    esperarEstadoArbol = false;
                     modoInfo = INFO_GENERAL;
                     TextCopy(mensajeInfo, "Factor de equilibrio +/-2: balanceando...");
                 } else {
                     esperandoBalanceoEliminacion = false;
                     modoInfo = INFO_ELIMINADO;
                     TextCopy(mensajeInfo, usarPredecesor ? "Por Predecesor" : "Por Sucesor");
+                    esperarEstadoArbol = true;
+                    timerEstadoArbol = duracionEstadoArbol;
                 }
             }
         }
@@ -995,6 +1059,8 @@ void mostrarInterfaz() {
                 modoInfo = INFO_ELIMINADO;
                 valorObjetivoInfo = valorAEliminar;
                 TextCopy(mensajeInfo, "Balanceo completado");
+                esperarEstadoArbol = true;
+                timerEstadoArbol = duracionEstadoArbol;
             }
         }
 
@@ -1032,6 +1098,8 @@ void mostrarInterfaz() {
                             modoInfo = INFO_NO_ENCONTRADO_BUSCAR;
                             TextCopy(mensajeInfo, TextFormat("El nodo %d no se encuentra en el arbol", valorBuscado));
                         }
+                        esperarEstadoArbol = true;
+                        timerEstadoArbol = duracionEstadoArbol;
                     }
                 }
             } else {
@@ -1060,10 +1128,27 @@ void mostrarInterfaz() {
                     animandoRecorrido = false;
                     modoInfo = INFO_RECORRIDO;
                     TextCopy(mensajeInfo, "Recorrido finalizado");
+                    esperarEstadoArbol = true;
+                    timerEstadoArbol = duracionEstadoArbol;
                 }
             }
             if (animandoRecorrido) {
                 nodoResaltadoRecorrido = nodosRecorrido[indiceAnimRecorrido];
+            }
+        }
+
+        // --- TEMPORIZADOR DE 2.5s PARA MOSTRAR EL ESTADO DEL ARBOL ---
+        if (esperarEstadoArbol) {
+            timerEstadoArbol -= GetFrameTime();
+            if (timerEstadoArbol <= 0.0f) {
+                esperarEstadoArbol = false;
+                timerEstadoArbol = 0.0f;
+                if (raiz == nullptr) {
+                    modoInfo = INFO_GENERAL;
+                    TextCopy(mensajeInfo, "No hay nodos para mostrar");
+                } else {
+                    modoInfo = INFO_ESTADO_ARBOL;
+                }
             }
         }
 
@@ -1165,8 +1250,8 @@ void mostrarInterfaz() {
             GuiSetStyle(DEFAULT, BORDER_COLOR_NORMAL, bordeOriginal);
             GuiSetStyle(DEFAULT, LINE_COLOR, lineaOriginal);
 
-            bool ocupadaAnim = mostrarPopupEliminar || faseAnimEliminar > 0 ||
-                               animandoBusqueda || animandoRecorrido ||
+            bool ocupadaAnim = mostrarPopupEliminar || mostrarPopupLimite ||
+                               faseAnimEliminar > 0 || animandoBusqueda || animandoRecorrido ||
                                animandoInsercion || animandoBusquedaElim ||
                                creandoNodoInsercion || esperandoBalanceoInsercion ||
                                esperandoBalanceoEliminacion;
@@ -1193,43 +1278,74 @@ void mostrarInterfaz() {
             }
             if (GuiButton((Rectangle){ 230, yOp0, 100, altoFila }, "Insertar")) {
                 if (!insertarPlaceholder && textoInsertar[0] != '\0') {
-                    nodoEncontradoAnim = nullptr;
-                    mostrarTodosRojosBusqueda = false;
-                    mostrarRecuadro = false;
-                    animandoRecorrido = false;
-                    arrastrandoScrollRecorrido = false;
-                    totalPasosBusqueda = 0;
-                    pasoActualBusqueda = 0;
-
-                    int numero = atoi(textoInsertar);
-                    valorAInsertar = numero;
-                    valorObjetivoInfo = numero;
-
-                    if (raiz == nullptr) {
-                        raiz = insertarSinBalancear(raiz, numero);
-                        raiz->X = centroArbolX;
-                        raiz->Y = inicioArbolY;
-                        raiz->posicionInicializada = true;
-                        raiz->escala = 0.2f;
-                        raiz->dibujarPop = true;
-                        mostrarFactoresEquilibrio = true;
-                        creandoNodoInsercion = false;
-                        esperandoBalanceoInsercion = false;
-                        esperandoBalanceoEliminacion = false;
-                        animandoInsercion = false;
-                        moviendoGuiaInsercion = false;
-                        modoInfo = INFO_INSERTADO;
-                        TextCopy(mensajeInfo, "Raiz insertada");
+                    if (!esSoloNumeros(textoInsertar)) {
+                        TextCopy(mensajePopupLimite, "Solo se permiten numeros (0 en adelante).");
+                        mostrarPopupLimite = true;
                     } else {
-                        construirRutaComparacion(raiz, numero, pasosInsercion, totalPasosInsercion, 128);
-                        pasoActualInsercion = 0;
-                        timerComparacionInsercion = 0.0f;
-                        timerMovimientoGuiaInsercion = 0.0f;
-                        moviendoGuiaInsercion = false;
-                        esperandoBalanceoInsercion = false;
-                        esperandoBalanceoEliminacion = false;
-                        animandoInsercion = (totalPasosInsercion > 0);
-                        modoInfo = INFO_INSERTANDO;
+                        int numero = atoi(textoInsertar);
+                        int nodosActuales = contarNodos(raiz);
+
+                        bool excedeNodos = (nodosActuales >= MAX_NODOS_ARBOL);
+                        bool excedeNiveles = false;
+
+                        if (!excedeNodos && raiz != nullptr && buscarNodo(raiz, numero) == nullptr) {
+                            Nodo* prueba = clonarArbol(raiz);
+                            prueba = insertar(prueba, numero);
+                            if (altura(prueba) > MAX_NIVEL_ARBOL) {
+                                excedeNiveles = true;
+                            }
+                            liberar(prueba);
+                        }
+
+                        if (excedeNodos) {
+                            TextCopy(mensajePopupLimite, "Solo se puede insertar 31 nodos en el arbol.");
+                            mostrarPopupLimite = true;
+                        } else if (excedeNiveles) {
+                            TextCopy(mensajePopupLimite, "Solo se puede alcanzar 4 niveles en el arbol.");
+                            mostrarPopupLimite = true;
+                        } else {
+                            esperarEstadoArbol = false;
+                            timerEstadoArbol = 0.0f;
+                            nodoEncontradoAnim = nullptr;
+                            mostrarTodosRojosBusqueda = false;
+                            mostrarRecuadro = false;
+                            animandoRecorrido = false;
+                            arrastrandoScrollRecorrido = false;
+                            totalPasosBusqueda = 0;
+                            pasoActualBusqueda = 0;
+
+                            valorAInsertar = numero;
+                            valorObjetivoInfo = numero;
+
+                            if (raiz == nullptr) {
+                                raiz = insertarSinBalancear(raiz, numero);
+                                raiz->X = centroArbolX;
+                                raiz->Y = inicioArbolY;
+                                raiz->posicionInicializada = true;
+                                raiz->escala = 0.2f;
+                                raiz->dibujarPop = true;
+                                mostrarFactoresEquilibrio = true;
+                                creandoNodoInsercion = false;
+                                esperandoBalanceoInsercion = false;
+                                esperandoBalanceoEliminacion = false;
+                                animandoInsercion = false;
+                                moviendoGuiaInsercion = false;
+                                modoInfo = INFO_INSERTADO;
+                                TextCopy(mensajeInfo, "Raiz insertada");
+                                esperarEstadoArbol = true;
+                                timerEstadoArbol = duracionEstadoArbol;
+                            } else {
+                                construirRutaComparacion(raiz, numero, pasosInsercion, totalPasosInsercion, 128);
+                                pasoActualInsercion = 0;
+                                timerComparacionInsercion = 0.0f;
+                                timerMovimientoGuiaInsercion = 0.0f;
+                                moviendoGuiaInsercion = false;
+                                esperandoBalanceoInsercion = false;
+                                esperandoBalanceoEliminacion = false;
+                                animandoInsercion = (totalPasosInsercion > 0);
+                                modoInfo = INFO_INSERTANDO;
+                            }
+                        }
                     }
 
                     textoInsertar[0] = '\0';
@@ -1256,35 +1372,41 @@ void mostrarInterfaz() {
             }
             if (GuiButton((Rectangle){ 230, yOp1, 100, altoFila }, "Eliminar")) {
                 if (!eliminarPlaceholder && textoEliminar[0] != '\0') {
-                    nodoEncontradoAnim = nullptr;
-                    mostrarTodosRojosBusqueda = false;
-                    mostrarRecuadro = false;
-                    animandoRecorrido = false;
-                    arrastrandoScrollRecorrido = false;
-                    totalPasosBusqueda = 0;
-                    pasoActualBusqueda = 0;
-                    esperandoBalanceoEliminacion = false;
+                    if (esSoloNumeros(textoEliminar)) {
+                        esperarEstadoArbol = false;
+                        timerEstadoArbol = 0.0f;
+                        nodoEncontradoAnim = nullptr;
+                        mostrarTodosRojosBusqueda = false;
+                        mostrarRecuadro = false;
+                        animandoRecorrido = false;
+                        arrastrandoScrollRecorrido = false;
+                        totalPasosBusqueda = 0;
+                        pasoActualBusqueda = 0;
+                        esperandoBalanceoEliminacion = false;
 
-                    int numero = atoi(textoEliminar);
-                    Nodo* objetivo = buscarNodo(raiz, numero);
-                    valorAEliminar = numero;
-                    valorObjetivoInfo = numero;
-                    nodoObjetivoAnim = objetivo;
-                    eliminacionEncontrada = (objetivo != nullptr);
+                        int numero = atoi(textoEliminar);
+                        Nodo* objetivo = buscarNodo(raiz, numero);
+                        valorAEliminar = numero;
+                        valorObjetivoInfo = numero;
+                        nodoObjetivoAnim = objetivo;
+                        eliminacionEncontrada = (objetivo != nullptr);
 
-                    if (raiz == nullptr) {
-                        animandoBusquedaElim = false;
-                        moviendoGuiaElim = false;
-                        modoInfo = INFO_NO_ENCONTRADO_ELIMINAR;
-                        TextCopy(mensajeInfo, TextFormat("El Nodo %d no se encuentra en el arbol", numero));
-                    } else {
-                        construirRutaComparacion(raiz, numero, pasosEliminacion, totalPasosEliminacion, 128);
-                        pasoActualEliminacion = 0;
-                        timerComparacionElim = 0.0f;
-                        timerMovimientoGuiaElim = 0.0f;
-                        moviendoGuiaElim = false;
-                        animandoBusquedaElim = (totalPasosEliminacion > 0);
-                        modoInfo = INFO_ELIMINANDO;
+                        if (raiz == nullptr) {
+                            animandoBusquedaElim = false;
+                            moviendoGuiaElim = false;
+                            modoInfo = INFO_NO_ENCONTRADO_ELIMINAR;
+                            TextCopy(mensajeInfo, TextFormat("El Nodo %d no se encuentra en el arbol", numero));
+                            esperarEstadoArbol = true;
+                            timerEstadoArbol = duracionEstadoArbol;
+                        } else {
+                            construirRutaComparacion(raiz, numero, pasosEliminacion, totalPasosEliminacion, 128);
+                            pasoActualEliminacion = 0;
+                            timerComparacionElim = 0.0f;
+                            timerMovimientoGuiaElim = 0.0f;
+                            moviendoGuiaElim = false;
+                            animandoBusquedaElim = (totalPasosEliminacion > 0);
+                            modoInfo = INFO_ELIMINANDO;
+                        }
                     }
 
                     textoEliminar[0] = '\0';
@@ -1315,40 +1437,47 @@ void mostrarInterfaz() {
 
             if (GuiButton((Rectangle){ 230, yBus0, 100, altoFila }, "Buscar")) {
                 if (!buscarPlaceholder && textoBuscar[0] != '\0') {
-                    int numero = atoi(textoBuscar);
-                    if (raiz == nullptr) {
-                        valorObjetivoInfo = numero;
-                        modoInfo = INFO_NO_ENCONTRADO_BUSCAR;
-                        TextCopy(mensajeInfo, TextFormat("El nodo %d no se encuentra en el arbol", numero));
-                    } else {
-                        valorBuscado = numero;
-                        valorObjetivoInfo = valorBuscado;
-                        totalPasosBusqueda = 0;
-                        pasoActualBusqueda = 0;
-                        busquedaEncontrada = false;
-                        mostrarTodosRojosBusqueda = false;
-                        mostrarRecuadro = false;
-                        animandoRecorrido = false;
-                        arrastrandoScrollRecorrido = false;
-                        nodoVisitandoAnim = nullptr;
-                        nodoEncontradoAnim = nullptr;
-
-                        if (busqProfundidad) {
-                            busquedaProfundidad(raiz, valorBuscado, rutaBusqueda, totalPasosBusqueda, 256, busquedaEncontrada);
+                    if (esSoloNumeros(textoBuscar)) {
+                        esperarEstadoArbol = false;
+                        timerEstadoArbol = 0.0f;
+                        int numero = atoi(textoBuscar);
+                        if (raiz == nullptr) {
+                            valorObjetivoInfo = numero;
+                            modoInfo = INFO_NO_ENCONTRADO_BUSCAR;
+                            TextCopy(mensajeInfo, TextFormat("El nodo %d no se encuentra en el arbol", numero));
+                            esperarEstadoArbol = true;
+                            timerEstadoArbol = duracionEstadoArbol;
                         } else {
-                            busquedaAnchura(raiz, valorBuscado, rutaBusqueda, totalPasosBusqueda, 256, busquedaEncontrada);
-                        }
-
-                        if (totalPasosBusqueda > 0) {
-                            animandoBusqueda = true;
-                            moviendoGuiaBusqueda = false;
+                            valorBuscado = numero;
+                            valorObjetivoInfo = valorBuscado;
+                            totalPasosBusqueda = 0;
                             pasoActualBusqueda = 0;
-                            nodoVisitandoAnim = rutaBusqueda[0];
-                            timerComparacionBusqueda = 0.0f;
-                            timerMovimientoGuiaBusqueda = 0.0f;
-                            modoInfo = INFO_BUSCANDO;
+                            busquedaEncontrada = false;
+                            mostrarTodosRojosBusqueda = false;
+                            mostrarRecuadro = false;
+                            animandoRecorrido = false;
+                            arrastrandoScrollRecorrido = false;
+                            nodoVisitandoAnim = nullptr;
+                            nodoEncontradoAnim = nullptr;
+
+                            if (busqProfundidad) {
+                                busquedaProfundidad(raiz, valorBuscado, rutaBusqueda, totalPasosBusqueda, 256, busquedaEncontrada);
+                            } else {
+                                busquedaAnchura(raiz, valorBuscado, rutaBusqueda, totalPasosBusqueda, 256, busquedaEncontrada);
+                            }
+
+                            if (totalPasosBusqueda > 0) {
+                                animandoBusqueda = true;
+                                moviendoGuiaBusqueda = false;
+                                pasoActualBusqueda = 0;
+                                nodoVisitandoAnim = rutaBusqueda[0];
+                                timerComparacionBusqueda = 0.0f;
+                                timerMovimientoGuiaBusqueda = 0.0f;
+                                modoInfo = INFO_BUSCANDO;
+                            }
                         }
                     }
+
                     textoBuscar[0] = '\0';
                     buscarPlaceholder = true;
                     TextCopy(textoBuscar, "Buscar valor...");
@@ -1384,6 +1513,8 @@ void mostrarInterfaz() {
             }
 
             if (GuiButton((Rectangle){ 230, yRec1, 100.0f, altoFila }, "Recorrer")) {
+                esperarEstadoArbol = false;
+                timerEstadoArbol = 0.0f;
                 nodoEncontradoAnim = nullptr;
                 mostrarTodosRojosBusqueda = false;
                 totalPasosBusqueda = 0;
@@ -1409,6 +1540,10 @@ void mostrarInterfaz() {
                 timerRecorrido = 0.0f;
                 mostrarRecuadro = true;
                 animandoRecorrido = (totalRecorrido > 0);
+                if (!animandoRecorrido) {
+                    esperarEstadoArbol = true;
+                    timerEstadoArbol = duracionEstadoArbol;
+                }
             }
 
             // --- TERCER PANEL: INFORMACION ---
@@ -1438,6 +1573,9 @@ void mostrarInterfaz() {
                 tiempoInfoEnPaso = timerComparacionBusqueda;
             }
 
+            int totalNodosArbol = contarNodos(raiz);
+            int nivelMaximoArbol = (raiz != nullptr) ? altura(raiz) : -1;
+
             dibujarContenidoPanelInformacion(
                 recInformacion,
                 modoInfo,
@@ -1449,7 +1587,9 @@ void mostrarInterfaz() {
                 tiempoAparicionDerecho,
                 tiempoAparicionComparacion,
                 tiempoAparicionDireccion,
-                tiempoAparicionResultadoBusqueda
+                tiempoAparicionResultadoBusqueda,
+                totalNodosArbol,
+                nivelMaximoArbol
             );
 
             GuiUnlock();
@@ -1513,6 +1653,26 @@ void mostrarInterfaz() {
                 offsetArrastreScroll
             );
 
+            // --- VENTANA EMERGENTE PARA LIMITACIONES (0 EN ADELANTE / 31 NODOS / 4 NIVELES) ---
+            if (mostrarPopupLimite) {
+                DrawRectangle((int)anchoSidebar, 0, (int)anchoPanelArbol, GetScreenHeight(), Fade(BLACK, 0.25f));
+
+                float winW = 390.0f;
+                float winH = 155.0f;
+                float winX = centroArbolX - winW * 0.5f;
+                float winY = (GetScreenHeight() * 0.5f) - winH * 0.5f;
+
+                if (GuiWindowBox((Rectangle){ winX, winY, winW, winH }, "Limite del arbol")) {
+                    mostrarPopupLimite = false;
+                }
+
+                GuiLabel((Rectangle){ winX + 18, winY + 38, winW - 36, 44 }, mensajePopupLimite);
+
+                if (GuiButton((Rectangle){ winX + (winW - 110.0f) * 0.5f, winY + 96, 110.0f, 34.0f }, "Aceptar")) {
+                    mostrarPopupLimite = false;
+                }
+            }
+
             // --- VENTANA EMERGENTE PARA NODO CON 2 HIJOS ---
             if (mostrarPopupEliminar && nodoObjetivoAnim != nullptr) {
                 DrawRectangle((int)anchoSidebar, 0, (int)anchoPanelArbol, GetScreenHeight(), Fade(BLACK, 0.25f));
@@ -1532,6 +1692,8 @@ void mostrarInterfaz() {
                     nodoObjetivoAnim = nullptr;
                     modoInfo = INFO_GENERAL;
                     TextCopy(mensajeInfo, "Eliminacion cancelada");
+                    esperarEstadoArbol = true;
+                    timerEstadoArbol = duracionEstadoArbol;
                 }
 
                 GuiLabel((Rectangle){ winX + 18, winY + 34, winW - 36, 24 }, "Elige el metodo de reemplazo:");
